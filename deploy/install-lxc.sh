@@ -32,7 +32,7 @@ PORT=3000
 HOST=127.0.0.1
 DATA_DIR=$HOME_DIR/data
 GPU_WORKER_URL=http://192.168.1.26:8765
-# Paste the token printed by:  sudo -u editar -H claude setup-token
+# Paste the token printed by:  claude setup-token
 CLAUDE_CODE_OAUTH_TOKEN=
 # Optional extra login prompt for the dashboard
 DASHBOARD_PASSWORD=
