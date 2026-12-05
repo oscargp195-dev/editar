@@ -73,7 +73,7 @@ cd editar && sudo ./deploy/install-lxc.sh
 ```
 
 Then follow the three steps it prints: `claude setup-token` (log in with your Claude plan; run it as root inside the container), `tailscale up`, and `tailscale serve --bg 3000`.
-Set `GPU_WORKER_URL` in `/etc/editar.env` if the AI PC's IP is not `192.168.1.26`, or change it later in Settings.
+Set `GPU_WORKER_URL` in `/etc/editar.env` if the AI PC's IP is not `192.168.0.26`, or change it later in Settings.
 
 ### 4. First video
 
