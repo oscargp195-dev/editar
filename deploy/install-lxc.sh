@@ -8,7 +8,7 @@ APP=/opt/editar
 HOME_DIR=/var/lib/editar
 
 apt-get update
-apt-get install -y curl ca-certificates git gnupg rsync
+apt-get install -y curl ca-certificates git gnupg rsync sudo
 if ! command -v node >/dev/null || [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 22 ]; then
   curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
   apt-get install -y nodejs

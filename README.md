@@ -47,9 +47,17 @@ cd editar/gpu-worker && sudo ./install.sh
 
 The installer prints the PC's IP and MAC address (keep the MAC for Wake-on-LAN). Check it with `curl http://localhost:8765/health`: `voicestudio` must be `true`.
 
-### 2. Proxmox host
+### 2. Proxmox host: one command does everything
 
-Create a Debian 12 or Ubuntu 24.04 LXC (suggested: 4 cores or more, 8 GB RAM, 30 GB disk), then on the host:
+In the Proxmox web UI open your node, then **Shell**, and paste:
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/oscargp195-dev/editar/claude/serene-dirac-mrgof0/deploy/create-lxc.sh)
+```
+
+It creates an unprivileged Debian 12 LXC (4 cores, 8 GB RAM, 32 GB disk; override with `CORES=6 MEMORY=12288 bash <(...)`), passes TUN through, installs the app and starts the Tailscale login. At the end it prints the one remaining step: logging Claude in. Steps 3 below are then already done.
+
+Prefer doing it by hand? Create a Debian 12 or Ubuntu 24.04 LXC (suggested: 4 cores or more, 8 GB RAM, 30 GB disk), then on the host:
 
 ```bash
 ./deploy/proxmox-host.sh <CTID>
