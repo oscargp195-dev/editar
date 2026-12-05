@@ -1,0 +1,3 @@
+# Optional extras, installed one by one so a missing wheel never blocks the worker
+faster-whisper>=1.1
+rembg[cpu]>=2.0.60

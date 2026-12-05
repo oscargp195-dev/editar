@@ -4,15 +4,22 @@ set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Run with sudo"; exit 1; }
 RUN_USER="${SUDO_USER:-$(logname)}"
 DIR=/opt/editar-worker
-apt-get update
+# Other repositories on this PC may have broken keys: don't let them stop the install
+apt-get update || echo "(apt-get update reported errors from other repositories; continuing)"
 apt-get install -y python3-venv python3-pip libsndfile1 ethtool
 mkdir -p "$DIR"
-cp worker.py requirements.txt "$DIR/"
+cp worker.py requirements.txt requirements-optional.txt "$DIR/"
 python3 -m venv "$DIR/venv"
 "$DIR/venv/bin/pip" install --upgrade pip
 "$DIR/venv/bin/pip" install -r "$DIR/requirements.txt"
-# CUDA libraries for faster-whisper (no system CUDA install needed)
-"$DIR/venv/bin/pip" install nvidia-cublas-cu12 nvidia-cudnn-cu12==9.*
+# Optional extras: Whisper word timing (captions) and photo cutouts
+if "$DIR/venv/bin/pip" install "faster-whisper>=1.1"; then
+  # CUDA libraries for faster-whisper (no system CUDA install needed)
+  "$DIR/venv/bin/pip" install nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*" || echo "(CUDA libs not installed: Whisper will run on the CPU)"
+else
+  echo "WARNING: faster-whisper could not be installed; captions will use even timing."
+fi
+"$DIR/venv/bin/pip" install "rembg[cpu]>=2.0.60" || echo "WARNING: rembg could not be installed; photo cutouts are off."
 chown -R "$RUN_USER":"$RUN_USER" "$DIR"
 [ -f /etc/editar-worker.env ] || cat > /etc/editar-worker.env <<ENV
 # Optional shared secret: put the same value in the dashboard's Settings > Worker token
