@@ -45,7 +45,7 @@ git clone https://github.com/oscargp195-dev/editar.git
 cd editar/gpu-worker && sudo ./install.sh
 ```
 
-The installer prints the PC's IP and MAC address (keep the MAC for Wake-on-LAN). Check it with `curl http://localhost:8765/health`: `voicestudio` must be `true`.
+The installer prints the PC's IP and MAC address (keep the MAC for Wake-on-LAN). Check it with `curl http://localhost:8770/health`: `voicestudio` must be `true`.
 
 ### 2. Proxmox host: one command does everything
 

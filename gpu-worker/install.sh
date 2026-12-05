@@ -28,7 +28,7 @@ VOICESTUDIO_URL=http://127.0.0.1:3900
 # Only if you turned on an API key inside VoiceStudio
 VOICESTUDIO_API_KEY=
 WHISPER_MODEL=small
-PORT=8765
+PORT=8770
 ENV
 SITE=$("$DIR/venv/bin/python" -c 'import site; print(site.getsitepackages()[0])')
 cat > /etc/systemd/system/editar-worker.service <<UNIT
@@ -52,10 +52,10 @@ UNIT
 systemctl daemon-reload
 systemctl enable --now editar-worker
 # Firewall: allow the Proxmox LAN to reach the worker if ufw is active
-if command -v ufw >/dev/null && ufw status | grep -q active; then ufw allow 8765/tcp; fi
+if command -v ufw >/dev/null && ufw status | grep -q active; then ufw allow 8770/tcp; fi
 
 echo
-echo "Worker running on port 8765. Test:  curl http://localhost:8765/health"
+echo "Worker running on port 8770. Test:  curl http://localhost:8770/health"
 IFACE=$(ip route show default | awk '{print $5; exit}')
 echo "Network card: $IFACE  MAC: $(cat /sys/class/net/$IFACE/address)  IP: $(ip -4 -o addr show "$IFACE" | awk '{print $4}')"
 echo "For Wake-on-LAN later, enable it in the BIOS and run:"

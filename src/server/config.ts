@@ -27,7 +27,7 @@ export type Settings = {
 };
 
 const DEFAULTS: Settings = {
-  workerUrl: process.env.GPU_WORKER_URL ?? "http://192.168.0.26:8765",
+  workerUrl: process.env.GPU_WORKER_URL ?? "http://192.168.0.26:8770",
   workerToken: process.env.GPU_WORKER_TOKEN ?? "",
   voice: "",
   ttsModel: "tts-1",

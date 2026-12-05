@@ -31,7 +31,7 @@ PORT=3000
 # Only localhost: Tailscale Serve publishes it to your own devices
 HOST=127.0.0.1
 DATA_DIR=$HOME_DIR/data
-GPU_WORKER_URL=http://192.168.0.26:8765
+GPU_WORKER_URL=http://192.168.0.26:8770
 # Paste the token printed by:  claude setup-token
 CLAUDE_CODE_OAUTH_TOKEN=
 # Optional extra login prompt for the dashboard
