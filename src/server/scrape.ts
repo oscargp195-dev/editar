@@ -111,6 +111,11 @@ export async function scrapeProduct(url: string, dir: string, say: (m: string) =
       await page.mouse.wheel(0, 900);
       await page.waitForTimeout(700);
     }
+    say(`Landed on ${page.url().slice(0, 120)}`);
+    if (process.env.SCRAPE_DEBUG) {
+      await page.screenshot({ path: path.join(dir, "screenshot.png") }).catch(() => {});
+      fs.writeFileSync(path.join(dir, "page.html"), await page.content());
+    }
     const info: PageInfo = await page.evaluate(() => {
       const meta: Record<string, string> = {};
       document.querySelectorAll("meta[property^='og:'],meta[name^='og:']").forEach((m) => {
