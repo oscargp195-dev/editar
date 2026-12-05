@@ -57,7 +57,7 @@ cat <<MSG
 
  Last step, log Claude in with your plan:
    pct enter $CTID
-   sudo -u editar -H claude setup-token
+   claude setup-token
    nano /etc/editar.env        # paste the token after CLAUDE_CODE_OAUTH_TOKEN=
    systemctl restart editar
    exit

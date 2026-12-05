@@ -67,7 +67,7 @@ cat <<'MSG'
 
 Installed. Three steps left:
   1) Log Claude in with your Pro plan (it prints a link to open on any device):
-       sudo -u editar -H claude setup-token
+       claude setup-token
      Put the token in /etc/editar.env as CLAUDE_CODE_OAUTH_TOKEN=..., then:  systemctl restart editar
   2) Join your tailnet and publish the dashboard to your devices only:
        tailscale up
