@@ -3,10 +3,32 @@ import type { Page } from "playwright";
 // A scraper page the user can see and drive from the dashboard, e.g. to solve a
 // TikTok captcha or log in. One per job; it ends when the user taps "Done",
 // the page fixes itself, or after 10 minutes.
-type Live = { page: Page; done: boolean };
+type Clip = { x: number; y: number; width: number; height: number };
+type Live = { page: Page; done: boolean; clip?: Clip };
 const sessions = new Map<string, Live>();
 
 export const getLive = (id: string) => sessions.get(id);
+
+// Screenshot for the dashboard. When a captcha box is on screen, zoom in on it so the
+// slider is big enough to drag on a phone; input coordinates follow the same crop.
+export async function liveShot(id: string): Promise<Buffer | null> {
+  const s = sessions.get(id);
+  if (!s) return null;
+  const box = await s.page
+    .evaluate(() => {
+      const els = Array.from(document.querySelectorAll("#captcha-verify-container, .captcha_verify_container, [id*='captcha'], [class*='captcha']")) as HTMLElement[];
+      const r = els.map((e) => e.getBoundingClientRect()).filter((r) => r.width > 200 && r.height > 150).sort((a, b) => a.width * a.height - b.width * b.height)[0];
+      return r ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
+    })
+    .catch(() => null);
+  const vp = s.page.viewportSize() ?? { width: 1280, height: 900 };
+  if (box) {
+    const pad = 16;
+    const x = Math.max(0, box.x - pad), y = Math.max(0, box.y - pad);
+    s.clip = { x, y, width: Math.min(vp.width - x, box.width + pad * 2), height: Math.min(vp.height - y, box.height + pad * 2) };
+  } else s.clip = undefined;
+  return s.page.screenshot({ type: "jpeg", quality: 70, clip: s.clip }).catch(() => null);
+}
 
 export async function waitForUser(id: string, page: Page, solved: () => Promise<boolean>, minutes = 10): Promise<void> {
   const s: Live = { page, done: false };
@@ -36,7 +58,8 @@ export async function liveInput(id: string, i: LiveInput): Promise<boolean> {
   if (!s) return false;
   const p = s.page;
   const vp = p.viewportSize() ?? { width: 1280, height: 900 };
-  const at = (x: number, y: number) => [Math.max(0, Math.min(1, x)) * vp.width, Math.max(0, Math.min(1, y)) * vp.height] as const;
+  const c = s.clip ?? { x: 0, y: 0, width: vp.width, height: vp.height };
+  const at = (x: number, y: number) => [c.x + Math.max(0, Math.min(1, x)) * c.width, c.y + Math.max(0, Math.min(1, y)) * c.height] as const;
   switch (i.type) {
     case "down": await p.mouse.move(...at(i.x, i.y)); await p.mouse.down(); break;
     case "move": await p.mouse.move(...at(i.x, i.y), { steps: 3 }); break;

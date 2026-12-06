@@ -7,7 +7,7 @@ import { type Job, deleteJob, getJob, jobDir, loadJobs, log, newJob, saveJob } f
 import { runJob } from "./pipeline.js";
 import { health, voices, tts, wake } from "./worker.js";
 import { getBundle } from "./render.js";
-import { getLive, liveInput, type LiveInput } from "./live.js";
+import { liveInput, liveShot, type LiveInput } from "./live.js";
 
 const app = Fastify({ bodyLimit: 80 * 1024 * 1024, logger: false });
 
@@ -114,10 +114,8 @@ app.delete<{ Params: { id: string } }>("/api/jobs/:id", async (req, reply) => {
 
 // Live browser view: lets the user solve a TikTok captcha or log in from the dashboard.
 app.get<{ Params: { id: string } }>("/api/jobs/:id/live.jpg", async (req, reply) => {
-  const l = getLive(req.params.id);
-  if (!l) return reply.code(404).send({ error: "No live page" });
-  const img = await l.page.screenshot({ type: "jpeg", quality: 60 }).catch(() => null);
-  if (!img) return reply.code(503).send({ error: "Page busy" });
+  const img = await liveShot(req.params.id);
+  if (!img) return reply.code(404).send({ error: "No live page" });
   return reply.header("cache-control", "no-store").type("image/jpeg").send(img);
 });
 app.post<{ Params: { id: string }; Body: LiveInput }>("/api/jobs/:id/live", async (req, reply) => {
