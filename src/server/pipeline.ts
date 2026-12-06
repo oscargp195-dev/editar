@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import { SELF_URL, getSettings } from "./config.js";
 import { type Job, jobDir, log, saveJob } from "./jobs.js";
 import { scrapeProduct } from "./scrape.js";
+import { waitForUser } from "./live.js";
 import { writeScript } from "./director.js";
 import { align, cutout, ensureWorker, tts } from "./worker.js";
 import { type Clip, buildProps, mapWords, voiceLines } from "./timeline.js";
@@ -28,7 +29,16 @@ export async function runJob(job: Job & Extra): Promise<void> {
     // 1. Product: scrape the link (manual jobs arrive with product already filled in).
     if (start <= 0 && job.url && !job.product?.images.length) {
       step("product");
-      job.product = await scrapeProduct(job.url, dir, say);
+      job.product = await scrapeProduct(job.url, dir, say, async (page, solved) => {
+        job.live = true;
+        saveJob(job);
+        try {
+          await waitForUser(job.id, page, solved);
+        } finally {
+          job.live = false;
+          saveJob(job);
+        }
+      });
       saveJob(job);
     }
     if (!job.product) throw new Error("No product data. Add the product by hand.");

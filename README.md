@@ -79,6 +79,14 @@ Set `GPU_WORKER_URL` in `/etc/editar.env` if the AI PC's IP is not `192.168.0.26
 
 Open the dashboard from any device on your tailnet, open **Settings**, pick a voice and press **Play a sample**, then paste a product link.
 
+## Updating
+
+Inside the LXC, as root: `bash /root/editar/deploy/update.sh` (pulls, copies to /opt/editar, reinstalls packages if needed, restarts).
+
+## When TikTok asks for a captcha or a login
+
+The job stops at **Product** and the dashboard shows the TikTok page live. Tap or drag on the picture to solve the check; use the text box to type into a login form. The job carries on by itself once the product shows (or tap **Done**). Cookies are kept in `DATA_DIR/browser-profile`, so this is usually needed only now and then. Test a link without Claude or the GPU: `cd /opt/editar && sudo -u editar -H npx tsx scripts/scrape-test.ts '<link>'`.
+
 ## Wake-on-LAN
 
 Off by default. To use it: turn on Wake-on-LAN in the AI PC's BIOS, run the `nmcli` command that `gpu-worker/install.sh` prints, then in **Settings** tick "Wake the AI PC when it is off", enter its MAC address and your LAN's broadcast address (for example `192.168.1.255`). A job that finds the PC off sends the magic packet and waits up to 150 s.

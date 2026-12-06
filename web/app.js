@@ -64,7 +64,8 @@ async function loadDetail() {
   if (!current) return;
   let j;
   try { j = await api("/api/jobs/" + encodeURIComponent(current)); } catch { box.replaceChildren(el("div", { className: "empty big", textContent: "This product is gone." })); return; }
-  const key = [j.status, Math.round(j.progress * 50), j.videos.length, j.log.length, j.error].join("|");
+  const isLive = !!j.live && j.status === "product";
+  const key = [j.status, Math.round(j.progress * 50), j.videos.length, isLive ? "live" : j.log.length, j.error, isLive].join("|");
   if (key === detailKey) return;
   const openState = [...box.querySelectorAll("details")].map((d) => d.open);
   detailKey = key;
@@ -88,6 +89,7 @@ async function loadDetail() {
   }));
   const parts = [head, steps];
   if (j.error) parts.push(el("div", { className: "error", textContent: j.error }));
+  if (isLive) parts.push(livePanel(j.id));
   if (j.status === "queued") parts.push(el("p", { className: "empty", textContent: j.queued > 0 ? `Waiting for ${j.queued} other product(s) to finish.` : "Starting…" }));
   if (j.videos.length) {
     parts.push(el("div", { className: "vids" }, ...j.videos.map((v) => el("div", { className: "vid" },
@@ -194,4 +196,39 @@ $("wakeNow").addEventListener("click", async () => {
   try { await api("/api/settings", { method: "PUT", body: JSON.stringify({ wol: formSettings().wol }) }); await api("/api/worker/wake", { method: "POST" }); $("wakeMsg").textContent = "Packet sent. The PC takes about a minute."; }
   catch (err) { $("wakeMsg").textContent = err.message; }
 });
+
+
+// ---------- live browser (solve TikTok's captcha or log in) ----------
+function livePanel(id) {
+  const base = "/api/jobs/" + encodeURIComponent(id) + "/live";
+  const img = el("img", { className: "liveimg", id: "liveImg", alt: "TikTok page", draggable: false });
+  let chain = Promise.resolve();
+  const send = (body) => { chain = chain.then(() => fetch(base, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => {})); return chain; };
+  const pos = (e) => { const r = img.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; };
+  let down = null, lastMove = 0, moved = false;
+  img.addEventListener("pointerdown", (e) => { e.preventDefault(); img.setPointerCapture(e.pointerId); down = pos(e); moved = false; send({ type: "down", ...down }); });
+  img.addEventListener("pointermove", (e) => { if (!down) return; const now = Date.now(); if (now - lastMove < 40) return; lastMove = now; moved = true; send({ type: "move", ...pos(e) }); });
+  img.addEventListener("pointerup", (e) => { if (!down) return; send({ type: "up", ...pos(e) }); down = null; setTimeout(refreshLive, 300); });
+  img.addEventListener("wheel", (e) => { e.preventDefault(); send({ type: "scroll", dy: e.deltaY }); }, { passive: false });
+  const txt = el("input", { placeholder: "Type here, then Send (for logins)", autocomplete: "off" });
+  const btn = (label, fn, cls = "ghost") => { const b = el("button", { className: "btn " + cls, textContent: label }); b.addEventListener("click", fn); return b; };
+  const sendText = () => { if (txt.value) { send({ type: "text", text: txt.value }); txt.value = ""; } };
+  txt.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); sendText(); } });
+  return el("div", { className: "live" },
+    el("p", { innerHTML: "<b>TikTok wants a check.</b> Solve it on the picture below: tap, or drag the slider. If it asks you to log in, tap the field and type with the box. Tap <b>Done</b> when you see the product." }),
+    img,
+    el("div", { className: "liverow" }, txt, btn("Send", sendText), btn("Enter", () => send({ type: "key", key: "Enter" })), btn("⌫", () => send({ type: "key", key: "Backspace" }))),
+    el("div", { className: "liverow" }, btn("▲ Scroll", () => send({ type: "scroll", dy: -500 })), btn("▼ Scroll", () => send({ type: "scroll", dy: 500 })), btn("Back", () => send({ type: "back" })), btn("Done", () => send({ type: "done" }), "")));
+}
+let liveBusy = false;
+async function refreshLive() {
+  const img = document.getElementById("liveImg");
+  if (!img || liveBusy) return;
+  liveBusy = true;
+  try {
+    const r = await fetch("/api/jobs/" + encodeURIComponent(current) + "/live.jpg?t=" + Date.now());
+    if (r.ok) { const u = URL.createObjectURL(await r.blob()); const old = img.src; img.src = u; if (old.startsWith("blob:")) URL.revokeObjectURL(old); }
+  } catch {} finally { liveBusy = false; }
+}
+setInterval(refreshLive, 700);
 }

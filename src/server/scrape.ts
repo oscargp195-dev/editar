@@ -93,7 +93,11 @@ type PageInfo = {
   blocked: boolean;
 };
 
-export async function scrapeProduct(url: string, dir: string, say: (m: string) => void): Promise<ProductData> {
+// live: called when TikTok blocks the page (captcha or login wall), so the user can fix it
+// by hand from the dashboard; it resolves once they're done.
+export type LiveHook = (page: Page, solved: () => Promise<boolean>) => Promise<void>;
+
+export async function scrapeProduct(url: string, dir: string, say: (m: string) => void, live?: LiveHook): Promise<ProductData> {
   // A persistent profile keeps TikTok's cookies between runs (fewer captchas), and the full
   // Chromium build in new-headless mode looks like a normal browser, unlike the headless shell.
   fs.mkdirSync(PROFILE, { recursive: true });
@@ -144,14 +148,20 @@ export async function scrapeProduct(url: string, dir: string, say: (m: string) =
       info = await readPage(page);
     }
 
-    const h = { titles: [], texts: [], images: [], videos: [] } as Harvest;
-    for (const s of info.scripts) {
-      try {
-        harvestJson(JSON.parse(s), h);
-      } catch {}
+    let found = extract(info);
+    if ((info.blocked || !found.title || !found.h.images.length) && live) {
+      say("TikTok needs you: open this product in the dashboard and solve the check (or log in), then tap Done");
+      await live(page, async () => {
+        const i = await readPage(page);
+        return !i.blocked && !!extract(i).ld;
+      });
+      say("Continuing after your check");
+      await page.waitForTimeout(2500);
+      await snap();
+      info = await readPage(page);
+      found = extract(info);
     }
-    const ld = info.jsonld.flatMap((x) => (Array.isArray(x) ? x : [x])).find((x: any) => /product/i.test(String(x?.["@type"]))) as any;
-    const title = String(ld?.name || h.titles[0] || info.og["og:title"] || info.h1 || "").trim();
+    const { h, ld, title } = found;
     if (info.blocked && !ld && !h.images.length)
       throw new ScrapeError("TikTok showed a security check (captcha). See page.png in this job's files. Try again in a while, or add the product by hand.");
     if (!title) throw new ScrapeError(`Could not read a product on ${page.url().slice(0, 80)}. Check that the link opens a product (not a video), or add the product by hand.`);
@@ -170,6 +180,18 @@ export async function scrapeProduct(url: string, dir: string, say: (m: string) =
 }
 
 const PROFILE = path.join(DATA, "browser-profile");
+
+function extract(info: PageInfo) {
+  const h = { titles: [], texts: [], images: [], videos: [] } as Harvest;
+  for (const s of info.scripts) {
+    try {
+      harvestJson(JSON.parse(s), h);
+    } catch {}
+  }
+  const ld = info.jsonld.flatMap((x) => (Array.isArray(x) ? x : [x])).find((x: any) => /product/i.test(String(x?.["@type"]))) as any;
+  const title = String(ld?.name || h.titles[0] || info.og["og:title"] || info.h1 || "").trim();
+  return { h, ld, title };
+}
 
 function readPage(page: Page): Promise<PageInfo> {
   return page.evaluate(() => {

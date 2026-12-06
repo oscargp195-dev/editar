@@ -7,6 +7,7 @@ import { type Job, deleteJob, getJob, jobDir, loadJobs, log, newJob, saveJob } f
 import { runJob } from "./pipeline.js";
 import { health, voices, tts, wake } from "./worker.js";
 import { getBundle } from "./render.js";
+import { getLive, liveInput, type LiveInput } from "./live.js";
 
 const app = Fastify({ bodyLimit: 80 * 1024 * 1024, logger: false });
 
@@ -108,6 +109,20 @@ app.delete<{ Params: { id: string } }>("/api/jobs/:id", async (req, reply) => {
   const i = queue.indexOf(req.params.id);
   if (i >= 0) queue.splice(i, 1);
   deleteJob(req.params.id);
+  return { ok: true };
+});
+
+// Live browser view: lets the user solve a TikTok captcha or log in from the dashboard.
+app.get<{ Params: { id: string } }>("/api/jobs/:id/live.jpg", async (req, reply) => {
+  const l = getLive(req.params.id);
+  if (!l) return reply.code(404).send({ error: "No live page" });
+  const img = await l.page.screenshot({ type: "jpeg", quality: 60 }).catch(() => null);
+  if (!img) return reply.code(503).send({ error: "Page busy" });
+  return reply.header("cache-control", "no-store").type("image/jpeg").send(img);
+});
+app.post<{ Params: { id: string }; Body: LiveInput }>("/api/jobs/:id/live", async (req, reply) => {
+  const ok = await liveInput(req.params.id, req.body).catch(() => true);
+  if (!ok) return reply.code(404).send({ error: "No live page" });
   return { ok: true };
 });
 
