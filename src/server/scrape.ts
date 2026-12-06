@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { chromium } from "playwright";
+import { chromium, type BrowserContext, type Page } from "playwright";
+import { DATA } from "./config";
 
 export type ProductData = {
   sourceUrl?: string;
@@ -93,10 +94,26 @@ type PageInfo = {
 };
 
 export async function scrapeProduct(url: string, dir: string, say: (m: string) => void): Promise<ProductData> {
-  const browser = await chromium.launch({ headless: true, executablePath: process.env.SCRAPER_BROWSER || undefined });
+  // A persistent profile keeps TikTok's cookies between runs (fewer captchas), and the full
+  // Chromium build in new-headless mode looks like a normal browser, unlike the headless shell.
+  fs.mkdirSync(PROFILE, { recursive: true });
+  for (const f of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) fs.rmSync(path.join(PROFILE, f), { force: true });
+  const exe = process.env.SCRAPER_BROWSER || undefined;
+  const ctx: BrowserContext = await chromium.launchPersistentContext(PROFILE, {
+    headless: true,
+    channel: exe ? undefined : "chromium",
+    executablePath: exe,
+    args: ["--disable-blink-features=AutomationControlled"],
+    locale: "es-ES",
+    timezoneId: "Europe/Madrid",
+    userAgent: UA,
+    viewport: { width: 1280, height: 900 },
+    extraHTTPHeaders: { "accept-language": "es-ES,es;q=0.9" },
+  });
+  await ctx.addInitScript(() => Object.defineProperty(navigator, "webdriver", { get: () => undefined }));
+  fs.mkdirSync(dir, { recursive: true });
   try {
-    const ctx = await browser.newContext({ locale: "es-ES", timezoneId: "Europe/Madrid", userAgent: UA, viewport: { width: 1280, height: 900 } });
-    const page = await ctx.newPage();
+    const page: Page = ctx.pages()[0] ?? (await ctx.newPage());
     const netImages: string[] = [];
     const netVideos: string[] = [];
     page.on("response", (r) => {
@@ -112,11 +129,50 @@ export async function scrapeProduct(url: string, dir: string, say: (m: string) =
       await page.waitForTimeout(700);
     }
     say(`Landed on ${page.url().slice(0, 120)}`);
-    if (process.env.SCRAPE_DEBUG) {
-      await page.screenshot({ path: path.join(dir, "screenshot.png") }).catch(() => {});
-      fs.writeFileSync(path.join(dir, "page.html"), await page.content());
+    const snap = async () => {
+      await page.screenshot({ path: path.join(dir, "page.png") }).catch(() => {});
+      if (process.env.SCRAPE_DEBUG) fs.writeFileSync(path.join(dir, "page.html"), await page.content());
+    };
+    await snap();
+    let info = await readPage(page);
+    if (info.blocked && !info.og["og:title"] && !info.jsonld.length) {
+      say("TikTok showed a security check; waiting and retrying once");
+      await page.waitForTimeout(8000);
+      await page.reload({ waitUntil: "domcontentloaded", timeout: 45_000 }).catch(() => {});
+      await page.waitForTimeout(5000);
+      await snap();
+      info = await readPage(page);
     }
-    const info: PageInfo = await page.evaluate(() => {
+
+    const h = { titles: [], texts: [], images: [], videos: [] } as Harvest;
+    for (const s of info.scripts) {
+      try {
+        harvestJson(JSON.parse(s), h);
+      } catch {}
+    }
+    const ld = info.jsonld.flatMap((x) => (Array.isArray(x) ? x : [x])).find((x: any) => /product/i.test(String(x?.["@type"]))) as any;
+    const title = String(ld?.name || h.titles[0] || info.og["og:title"] || info.h1 || "").trim();
+    if (info.blocked && !ld && !h.images.length)
+      throw new ScrapeError("TikTok showed a security check (captcha). See page.png in this job's files. Try again in a while, or add the product by hand.");
+    if (!title) throw new ScrapeError(`Could not read a product on ${page.url().slice(0, 80)}. Check that the link opens a product (not a video), or add the product by hand.`);
+    const priceMatch = info.text.match(/\d{1,4}(?:[.,]\d{2})?\s?€|€\s?\d{1,4}(?:[.,]\d{2})?/);
+    const price = ld?.offers?.price ? `${String(ld.offers.price).replace(".", ",")} €` : priceMatch?.[0];
+    const description = uniqTexts([String(ld?.description ?? ""), info.og["og:description"] ?? "", ...h.texts.filter((t) => t.length > 60)], 2500);
+    const details = uniqTexts([...h.texts.filter((t) => t.length <= 60), info.text], 3000);
+
+    const imgUrls = dedupeMedia([...[ld?.image ?? []].flat().map(String), info.og["og:image"] ?? "", ...h.images, ...info.domImages, ...netImages].filter((u) => /^https?:/.test(u)));
+    const vidUrls = dedupeMedia([...h.videos, ...info.domVideos, ...netVideos]);
+    say(`Found "${title.slice(0, 60)}", ${imgUrls.length} images, ${vidUrls.length} videos`);
+    return await download(ctx, url, dir, { title, price, description, details }, imgUrls, vidUrls);
+  } finally {
+    await ctx.close();
+  }
+}
+
+const PROFILE = path.join(DATA, "browser-profile");
+
+function readPage(page: Page): Promise<PageInfo> {
+  return page.evaluate(() => {
       const meta: Record<string, string> = {};
       document.querySelectorAll("meta[property^='og:'],meta[name^='og:']").forEach((m) => {
         meta[(m.getAttribute("property") ?? m.getAttribute("name"))!] = m.getAttribute("content") ?? "";
@@ -141,30 +197,16 @@ export async function scrapeProduct(url: string, dir: string, say: (m: string) =
       const body = document.body?.innerText ?? "";
       return {
         jsonld, og: meta, h1: document.querySelector("h1")?.textContent?.trim() ?? "", text: body.slice(0, 8000), scripts, domImages, domVideos,
-        blocked: !!document.querySelector("#captcha-verify-container, .captcha_verify_container, [id*='captcha']") || /verify to continue|security check/i.test(body.slice(0, 600)),
+        blocked: Array.from(document.querySelectorAll("#captcha-verify-container, .captcha_verify_container, [id*='captcha'], [class*='captcha']")).some((e) => (e as HTMLElement).offsetWidth > 100 && (e as HTMLElement).offsetHeight > 100) || /verify to continue|security check/i.test(body.slice(0, 600)),
       };
     });
-    if (info.blocked) throw new ScrapeError("TikTok showed a security check (captcha). Try again later, or add the product by hand.");
+}
 
-    const h = { titles: [], texts: [], images: [], videos: [] } as Harvest;
-    for (const s of info.scripts) {
-      try {
-        harvestJson(JSON.parse(s), h);
-      } catch {}
-    }
-    const ld = info.jsonld.flatMap((x) => (Array.isArray(x) ? x : [x])).find((x: any) => /product/i.test(String(x?.["@type"]))) as any;
-    const title = String(ld?.name || h.titles[0] || info.og["og:title"] || info.h1 || "").trim();
-    if (!title) throw new ScrapeError("Could not read the product from this page. Check the link, or add the product by hand.");
-    const priceMatch = info.text.match(/\d{1,4}(?:[.,]\d{2})?\s?€|€\s?\d{1,4}(?:[.,]\d{2})?/);
-    const price = ld?.offers?.price ? `${String(ld.offers.price).replace(".", ",")} €` : priceMatch?.[0];
-    const description = uniqTexts([String(ld?.description ?? ""), info.og["og:description"] ?? "", ...h.texts.filter((t) => t.length > 60)], 2500);
-    const details = uniqTexts([...h.texts.filter((t) => t.length <= 60), info.text], 3000);
-
-    const imgUrls = dedupeMedia([...[ld?.image ?? []].flat().map(String), info.og["og:image"] ?? "", ...h.images, ...info.domImages, ...netImages].filter((u) => /^https?:/.test(u)));
-    const vidUrls = dedupeMedia([...h.videos, ...info.domVideos, ...netVideos]);
-    say(`Found "${title.slice(0, 60)}", ${imgUrls.length} images, ${vidUrls.length} videos`);
-
-    fs.mkdirSync(dir, { recursive: true });
+async function download(
+  ctx: BrowserContext, url: string, dir: string,
+  text: { title: string; price?: string; description: string; details: string },
+  imgUrls: string[], vidUrls: string[],
+): Promise<ProductData> {
     const images: string[] = [];
     for (const u of imgUrls) {
       if (images.length >= 8) break;
@@ -191,8 +233,5 @@ export async function scrapeProduct(url: string, dir: string, say: (m: string) =
       } catch {}
     }
     if (!images.length) throw new ScrapeError("The page opened but no product photos could be downloaded. Add the product by hand.");
-    return { sourceUrl: url, title, price, description, details, images, videos };
-  } finally {
-    await browser.close();
-  }
+    return { sourceUrl: url, ...text, images, videos };
 }
